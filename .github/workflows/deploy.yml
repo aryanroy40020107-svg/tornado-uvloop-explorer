@@ -1,0 +1,61 @@
+name: Build and Deploy Tornado uvloop Explorer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout script repository
+        uses: actions/checkout@v4
+
+      - name: Sparse-checkout Tornado & uvloop Milestones
+        run: |
+          mkdir -p /tmp/repos
+          TOR_HOST="github.com"
+          TOR_PATH="tornadoweb/tornado.git"
+          TOR_REPO="https://${TOR_HOST}/${TOR_PATH}"
+
+          UV_HOST="github.com"
+          UV_PATH="MagicStack/uvloop.git"
+          UV_REPO="https://${UV_HOST}/${UV_PATH}"
+
+          T10=$(git ls-remote --tags --refs "$TOR_REPO" 'refs/tags/v1.*' | awk -F/ '{print $3}' | sort -V | head -n 1)
+          T50=$(git ls-remote --tags --refs "$TOR_REPO" 'refs/tags/v5.0*' | awk -F/ '{print $3}' | sort -V | head -n 1)
+          U08=$(git ls-remote --tags --refs "$UV_REPO" 'refs/tags/v0.8.*' | awk -F/ '{print $3}' | sort -V | head -n 1)
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "$T10" "$TOR_REPO" "/tmp/repos/tornado-1.0.0"
+          git -C "/tmp/repos/tornado-1.0.0" sparse-checkout set --no-cone \
+            tornado
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "$T50" "$TOR_REPO" "/tmp/repos/tornado-5.0.0"
+          git -C "/tmp/repos/tornado-5.0.0" sparse-checkout set --no-cone \
+            tornado
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "$U08" "$UV_REPO" "/tmp/repos/uvloop-0.8.0"
+          git -C "/tmp/repos/uvloop-0.8.0" sparse-checkout set --no-cone \
+            uvloop
+
+          git clone --depth 1 --filter=blob:none --sparse "$UV_REPO" "/tmp/repos/uvloop-latest"
+          git -C "/tmp/repos/uvloop-latest" sparse-checkout set --no-cone \
+            uvloop
+
+      - name: Generate Multi-Version Clickable HTML
+        run: |
+          python3 build_html.py /tmp/repos /tmp/site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: /tmp/site
+
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
